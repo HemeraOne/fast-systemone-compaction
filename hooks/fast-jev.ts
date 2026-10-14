@@ -353,6 +353,7 @@ function notify(
 export const register: Register = (on: On, options: PluginOptions) => {
   const configured = resolveHookConfig(options);
   let compacting = false;
+  let autoCompactUnavailable = false;
   let loggedInvalidBaseUrl = false;
 
   const rulesMode = configured.mode === 'rules' && !configured.invalidMode;
@@ -407,16 +408,23 @@ export const register: Register = (on: On, options: PluginOptions) => {
       loggedInvalidBaseUrl = true;
       $.ui.log(`invalid baseUrl, falling back to the built-in summary: ${configured.invalidBaseUrl}`);
     }
-    if (compacting) return next(event);
+    if (compacting || autoCompactUnavailable) return next(event);
     try {
       const { context } = await $.session.usage();
       if ((context.percent ?? 0) < configured.compactAtPercent) return next(event);
       compacting = true;
       await $.session.compact();
     } catch (error) {
-      $.ui.log(
-        `auto-compact skipped (${error instanceof Error ? error.message : String(error)})`,
-      );
+      const message = error instanceof Error ? error.message : String(error);
+      if (/not available/i.test(message)) {
+        // Headless hosts (claude -p, the SDK, the desktop app) cannot compact between
+        // turns; stop asking for the rest of the session. Built-in auto-compaction and
+        // /compact still run through session.compact.
+        autoCompactUnavailable = true;
+        $.ui.log(`early auto-compact disabled for this session (${message})`);
+      } else {
+        $.ui.log(`auto-compact skipped (${message})`);
+      }
     } finally {
       compacting = false;
     }

@@ -603,3 +603,41 @@ describe('fallback model', () => {
     expect(urls).toHaveLength(1);
   });
 });
+
+describe('early auto-compact in headless hosts', () => {
+  it('stops asking after the first "not available" error and logs it once', async () => {
+    const handlers = registerHandlers({ apiKey: 'k' });
+    let compactCalls = 0;
+    const { $, logs } = fakeEngine({
+      session: {
+        usage: async () => ({ context: { percent: 90 } }),
+        compact: async () => {
+          compactCalls += 1;
+          throw new Error('$.session.compact: not available in a headless (-p / SDK) session yet');
+        },
+      },
+    });
+    const next = (event: unknown) => event;
+    for (let i = 0; i < 3; i += 1) await handlers.get('turn.complete')!($, {}, next);
+    expect(compactCalls).toBe(1);
+    expect(logs.filter((line) => line.includes('auto-compact'))).toHaveLength(1);
+    expect(logs[0]).toContain('early auto-compact disabled');
+  });
+
+  it('keeps retrying after other errors', async () => {
+    const handlers = registerHandlers({ apiKey: 'k' });
+    let compactCalls = 0;
+    const { $ } = fakeEngine({
+      session: {
+        usage: async () => ({ context: { percent: 90 } }),
+        compact: async () => {
+          compactCalls += 1;
+          throw new Error('busy');
+        },
+      },
+    });
+    const next = (event: unknown) => event;
+    for (let i = 0; i < 2; i += 1) await handlers.get('turn.complete')!($, {}, next);
+    expect(compactCalls).toBe(2);
+  });
+});
