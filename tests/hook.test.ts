@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   compactSession,
+  dropHiddenOnly,
   decisionLog,
   decisionLogLines,
   jevAsker,
@@ -639,5 +640,39 @@ describe('early auto-compact in headless hosts', () => {
     const next = (event: unknown) => event;
     for (let i = 0; i < 2; i += 1) await handlers.get('turn.complete')!($, {}, next);
     expect(compactCalls).toBe(2);
+  });
+});
+
+describe('hidden-only messages (advisor / thinking blocks)', () => {
+  const hiddenTranscript = (): SessionMessage[] => [
+    message('user', 'start', { handle: 'u0' }),
+    message('assistant', '', { handle: 'srv' }),
+    message('assistant', '', { handle: 'adv' }),
+    message('assistant', 'answer', { handle: 'a3' }),
+    message('user', 'more', { handle: 'u4' }),
+    message('assistant', '', { handle: 'tail-hidden' }),
+  ];
+
+  it('drops empty assistant messages outside the preserved tail', () => {
+    const { messages, dropped } = dropHiddenOnly(hiddenTranscript(), 1);
+    expect(dropped).toBe(2);
+    expect(messages.map((m) => m.handle)).toEqual(['u0', 'a3', 'u4', 'tail-hidden']);
+  });
+
+  it('keeps messages with text, tool calls or tool results', () => {
+    const input = transcript();
+    expect(dropHiddenOnly(input, 0).dropped).toBe(0);
+  });
+
+  it('hands the cleaned transcript to the built-in summary on fallback', async () => {
+    const handlers = registerHandlers({ apiKey: 'k', preserveRecentMessages: 1 });
+    const { $, logs } = fakeEngine();
+    let summarized: SessionMessage[] = [];
+    await handlers.get('session.compact')!($, { messages: hiddenTranscript() }, (event: unknown) => {
+      summarized = (event as { messages: SessionMessage[] }).messages;
+      return event;
+    });
+    expect(summarized.map((m) => m.handle)).toEqual(['u0', 'a3', 'u4', 'tail-hidden']);
+    expect(logs.some((line) => line.includes('dropped 2 hidden-only'))).toBe(true);
   });
 });

@@ -175,6 +175,31 @@ function toolResultSummary(result: ToolResult): ToolResultSummary {
  * handle included; anything rebuilt is a fresh message without a handle, so the
  * engine takes the edited content instead of its original.
  */
+/**
+ * Drops assistant messages that show neither text nor tool calls, outside the
+ * newest `preserveRecent`. Such a message holds only blocks a hook cannot see:
+ * thinking, or one half of a server tool pair (an advisor call's
+ * `server_tool_use`, or its `advisor_tool_result`). Claude Code can lose one
+ * half while keeping the other, and every request then fails with a 400
+ * ("unexpected tool_use_id found in advisor_tool_result blocks"). Dropping
+ * every such message removes both halves together.
+ */
+export function dropHiddenOnly<T extends SessionMessage>(
+  messages: readonly T[],
+  preserveRecent: number,
+): { messages: T[]; dropped: number } {
+  const cutoff = messages.length - Math.max(0, preserveRecent);
+  const kept = messages.filter(
+    (message, index) =>
+      index >= cutoff ||
+      message.role !== 'assistant' ||
+      message.text.trim().length > 0 ||
+      message.toolUses.length > 0 ||
+      (message.toolResults?.length ?? 0) > 0,
+  );
+  return { messages: kept, dropped: messages.length - kept.length };
+}
+
 export function toSessionMessages(
   input: readonly SessionMessage[],
   output: readonly Message[],
@@ -366,11 +391,21 @@ export const register: Register = (on: On, options: PluginOptions) => {
     let marker = rulesMode
       ? 'rules'
       : backendMarker(configured.invalidBaseUrl ?? configured.baseUrl ?? SYSTEM_ONE_URL, configured.model);
+    const hidden = dropHiddenOnly(
+      event.messages,
+      resolveOptions(configured).preserveRecentMessages,
+    );
+    // The built-in summary gets the cleaned transcript too, so a broken advisor pair
+    // cannot reach its request either.
+    const builtIn = hidden.dropped > 0 ? { ...event, messages: hidden.messages } : event;
+    if (hidden.dropped > 0) {
+      $.ui.log(`dropped ${hidden.dropped} hidden-only message(s) (thinking or advisor blocks)`);
+    }
     try {
       const config = rulesMode
         ? configured
         : { ...configured, apiKey: await getApiKey($, configured) };
-      const { result, messages, model } = await compactSession(event.messages, config, async (url, init) => {
+      const { result, messages, model } = await compactSession(hidden.messages, config, async (url, init) => {
         const response = await $.http.fetch(url, init);
         return { status: response.status, ok: response.ok, text: response.text };
       });
@@ -387,7 +422,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
           $,
           `fallback to built-in summary (below ${percent(config.minReductionRatio)} minimum: ${summary}) [${marker}]`,
         );
-        return next(event);
+        return next(builtIn);
       }
       notify(
         $,
@@ -399,7 +434,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
         $,
         `fallback to built-in summary (${error instanceof Error ? error.message : String(error)}) [${marker}]`,
       );
-      return next(event);
+      return next(builtIn);
     }
   });
 
