@@ -56,6 +56,8 @@ export type HookConfig = CompactOptions & {
   compactAtPercent: number;
   minReductionRatio: number;
   model: string;
+  /** Log the per-call decisions and the hidden-message cleanup; off by default. */
+  verbose: boolean;
   baseUrl?: string;
   invalidBaseUrl?: string;
   /** A bigger-context model to retry with when the history does not fit the primary one. */
@@ -104,6 +106,7 @@ export function resolveHookConfig(options: PluginOptions): HookConfig {
     ...numbers,
     mode: 'backend',
     compactAtPercent: optionNumber(options, 'compactAtPercent', HOOK_DEFAULTS.compactAtPercent),
+    verbose: options.verbose === true || options.verbose === 'true',
     minReductionRatio: optionNumber(
       options,
       'minReductionRatio',
@@ -398,7 +401,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
     // The built-in summary gets the cleaned transcript too, so a broken advisor pair
     // cannot reach its request either.
     const builtIn = hidden.dropped > 0 ? { ...event, messages: hidden.messages } : event;
-    if (hidden.dropped > 0) {
+    if (configured.verbose && hidden.dropped > 0) {
       $.ui.log(`dropped ${hidden.dropped} hidden-only message(s) (thinking or advisor blocks)`);
     }
     try {
@@ -415,7 +418,7 @@ export const register: Register = (on: On, options: PluginOptions) => {
           model,
         );
       }
-      for (const line of decisionLogLines(result)) $.ui.log(line);
+      if (configured.verbose) for (const line of decisionLogLines(result)) $.ui.log(line);
       const summary = rulesMode ? summarizeRules(result) : summarize(result);
       if (reductionRatio(result) < config.minReductionRatio) {
         notify(

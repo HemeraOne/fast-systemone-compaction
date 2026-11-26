@@ -1,6 +1,6 @@
 {
   "name": "fast-systemone-compaction",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Verbatim context compaction for Claude Code sessions, guided by a System One model or fixed rules.",
   "license": "MIT",
   "userConfig": {
@@ -89,6 +89,12 @@
       "title": "Fallback request tokens",
       "description": "State plus questions budget for the fallback model.",
       "default": 62000
+    },
+    "verbose": {
+      "type": "boolean",
+      "title": "Verbose log",
+      "description": "Log every per-call decision and the hidden-message cleanup. Off: only the result toast and errors.",
+      "default": false
     }
   }
 }

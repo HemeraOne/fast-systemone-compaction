@@ -92,6 +92,7 @@ describe('hook config', () => {
     expect(resolveHookConfig({})).toEqual({
       mode: 'backend',
       compactAtPercent: 60,
+      verbose: false,
       minReductionRatio: 0.25,
       model: 'jev-latest',
     });
@@ -105,6 +106,7 @@ describe('hook config', () => {
       model: 'jev-x',
       goal: 'g',
       compactAtPercent: 60,
+      verbose: false,
       minReductionRatio: 0.25,
     });
   });
@@ -113,6 +115,7 @@ describe('hook config', () => {
     expect(resolveHookConfig({ baseUrl: 'http://127.0.0.1:8000/v1/systemone' })).toEqual({
       mode: 'backend',
       compactAtPercent: 60,
+      verbose: false,
       minReductionRatio: 0.25,
       model: 'jev-latest',
       baseUrl: 'http://127.0.0.1:8000/v1/systemone',
@@ -123,6 +126,7 @@ describe('hook config', () => {
     expect(resolveHookConfig({ baseUrl: 'localhost:8000/v1/systemone' })).toEqual({
       mode: 'backend',
       compactAtPercent: 60,
+      verbose: false,
       minReductionRatio: 0.25,
       model: 'jev-latest',
       invalidBaseUrl: 'localhost:8000/v1/systemone',
@@ -397,7 +401,7 @@ describe('register', () => {
   });
 
   it('tags the default-endpoint outcome with the TypeSafe host', async () => {
-    const handlers = registerHandlers({ apiKey: 'k', preserveRecentMessages: 1 });
+    const handlers = registerHandlers({ apiKey: 'k', preserveRecentMessages: 1, verbose: true });
     const { $, toasts } = fakeEngine({ http: { fetch: jevFetch(() => 0) } });
     const next = (event: unknown) => event;
 
@@ -665,7 +669,7 @@ describe('hidden-only messages (advisor / thinking blocks)', () => {
   });
 
   it('hands the cleaned transcript to the built-in summary on fallback', async () => {
-    const handlers = registerHandlers({ apiKey: 'k', preserveRecentMessages: 1 });
+    const handlers = registerHandlers({ apiKey: 'k', preserveRecentMessages: 1, verbose: true });
     const { $, logs } = fakeEngine();
     let summarized: SessionMessage[] = [];
     await handlers.get('session.compact')!($, { messages: hiddenTranscript() }, (event: unknown) => {
